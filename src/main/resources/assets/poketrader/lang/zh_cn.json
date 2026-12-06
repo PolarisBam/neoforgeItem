@@ -1,0 +1,6 @@
+{
+  "poketrader.configuration.title": "宝可梦交易台 配置",
+  "poketrader.configuration.section.poketrader.common.toml": "宝可梦交易台 配置",
+  "poketrader.configuration.section.poketrader.common.toml.title": "宝可梦交易台 配置",
+  "poketrader.configuration.enableDebugLog": "输出调试日志"
+}
