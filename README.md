@@ -67,14 +67,33 @@ poketrader/
 ## 从模板新建工程的流程
 
 ```powershell
-Copy-Item -Recurse E:\ideaHome\poketrader E:\ideaHome\newmod
+# ① 克隆模板
+git clone https://github.com/PolarisBam/neoforgeItem.git E:\ideaHome\newmod
 Set-Location E:\ideaHome\newmod
-Remove-Item -Recurse -Force .git -ErrorAction SilentlyContinue
-.\tools\init-project.ps1          # 默认用目录名 newmod 当 mod_id
+
+# ② 一键改名 + 切断与模板的 git 联系
+#    默认会删掉指向模板的 .git，重新 init 并切到 mod/newmod 分支
+.\tools\init-project.ps1
+
+# ③ 绑定你自己的远端仓库
+git remote add origin https://github.com/you/newmod.git
+git push -u origin main
+git push -u origin mod/newmod
+
+# ④ 构建
 .\tools\build.ps1
 ```
 
 模板母本跑通一次 `-Online` 之后，同一台机器上后续工程都可以纯离线构建。
+
+### 分支约定
+
+```
+main            纯模板基线，不写业务代码
+mod/<modid>     每个模组的开发分支
+```
+
+git 处理细则（`-GitRemote` / `-KeepGitHistory` / `-SkipGit` / `-Force`）见 [`tools/README.md`](tools/README.md)。
 
 ---
 
