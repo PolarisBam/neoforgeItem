@@ -4,14 +4,22 @@
     NeoForge 1.21.1 模组工程模板 —— 初始化脚本（重命名模板为独立工程）。
 
 .DESCRIPTION
-    把一份由本模板复制出来的工程，改造成独立模组工程，做这几件事：
+    把一份由本模板复制/克隆出来的工程，改造成独立模组工程，做这几件事：
       1. 重写 gradle.properties 的 mod_id / mod_name / mod_group_id
       2. 重写 Java 包名、主类名（含 .java 文件名）
       3. 重命名 resources/assets/<modid>、resources/data/<modid>
       4. 同步更新 build.gradle / neoforge.mods.toml / README / docs 里出现的旧名称
-      5. 清理 build\ 与 .gradle\ 旧产物，避免旧 jar、旧缓存串味
+      5. 切断与模板仓库的 git 联系，把本地仓库变成「项目自己的仓库」
+      6. 清理 build\ 与 .gradle\ 旧产物，避免旧 jar、旧缓存串味
 
     默认值全部来自"工程当前的实际情况 + 目录名"，所以最省事的用法就是不传任何参数。
+
+    关于 git（重要）：
+    如果是 git clone 模板仓库得到的目录，origin 指向模板仓库，直接 commit + push 会
+    覆盖模板。默认行为会删除 .git 并重新 init，彻底切断联系：
+        模板基线 -> main 分支（首次提交）
+        开发分支 -> mod/<modid>
+    想保留模板历史改用 -KeepGitHistory（只建分支、不动历史）。
 
 .PARAMETER ModId
     模组 id。小写，必须匹配 ^[a-z][a-z0-9_]{1,63}$。默认取工程目录名（非法字符转下划线）。
@@ -28,20 +36,36 @@
 .PARAMETER Dir
     工程根目录，默认当前目录。
 
+.PARAMETER GitRemote
+    新仓库地址（如 https://github.com/you/newrepo.git）。给出时会在初始化后设置 origin。
+
+.PARAMETER Branch
+    开发分支名，默认 mod/<modid>。
+
+.PARAMETER KeepGitHistory
+    保留原有 git 历史，只创建开发分支、可选地改写 origin，不删 .git。
+
+.PARAMETER SkipGit
+    完全不处理 git。
+
+.PARAMETER Force
+    允许在存在未提交改动时继续（默认会直接退出，避免误删工作区改动）。
+
 .PARAMETER SkipClean
     跳过 build\.gradle 清理（默认会清理）。
 
 .EXAMPLE
-    # 最常用：复制模板目录后直接跑，自动用目录名当 mod_id
+    # 最常用：clone 模板后直接跑，自动用目录名当 mod_id，并切断与模板的 git 联系
     .\tools\init-project.ps1
 
 .EXAMPLE
-    # 在终端自定义名字
-    .\tools\init-project.ps1 -ModId pixel_trader -ModName "Pixel Trader"
+    # 在终端自定义名字，并直接绑定新仓库
+    .\tools\init-project.ps1 -ModId pixel_trader -ModName "Pixel Trader" `
+        -GitRemote https://github.com/you/pixel_trader.git
 
 .EXAMPLE
-    # 只改显示名，包名沿用
-    .\tools\init-project.ps1 -ModName "Pokemon Trader"
+    # 想保留模板提交历史
+    .\tools\init-project.ps1 -KeepGitHistory
 #>
 param(
     [string]$ModId,
@@ -49,6 +73,11 @@ param(
     [string]$GroupId,
     [string]$MainClass,
     [string]$Dir = (Get-Location).Path,
+    [string]$GitRemote,
+    [string]$Branch,
+    [switch]$KeepGitHistory,
+    [switch]$SkipGit,
+    [switch]$Force,
     [switch]$SkipClean
 )
 
@@ -115,6 +144,25 @@ $oldModName = Read-GradleProp -Path $propsPath -Key 'mod_name'
 $oldGroup = Read-GradleProp -Path $propsPath -Key 'mod_group_id'
 if (-not $oldModId) { throw 'gradle.properties 里没有 mod_id。' }
 
+# ---------------------------------------------------------------- 动手前的安全检查
+# 默认模式会删 .git，如果工作区有未提交改动，会连改动一起丢掉。先拦住。
+if ((-not $SkipGit) -and (-not $KeepGitHistory) -and (Test-Path -LiteralPath (Join-Path $root '.git')) -and (-not $Force)) {
+    $preDirty = & git -C $root status --porcelain 2>&1
+    if ($preDirty) {
+        Write-Host ''
+        Write-Host '!!! 检测到未提交的改动，已中止。' -ForegroundColor Red
+        Write-Host '    默认模式会删除 .git 并重新初始化，未提交的内容将无法找回。' -ForegroundColor Yellow
+        foreach ($line in ($preDirty | Select-Object -First 10)) { Write-Host ("      {0}" -f $line) -ForegroundColor DarkGray }
+        Write-Host ''
+        Write-Host '    三种处理方式：' -ForegroundColor Cyan
+        Write-Host '      git add -A ; git commit -m "wip"     先提交，再重跑本脚本' -ForegroundColor Gray
+        Write-Host '      .\tools\init-project.ps1 -Force      确认改动可以丢弃，强制继续' -ForegroundColor Gray
+        Write-Host '      .\tools\init-project.ps1 -KeepGitHistory   保留历史，只建分支' -ForegroundColor Gray
+        Write-Host ''
+        exit 2
+    }
+}
+
 $mainFile = Get-ChildItem -LiteralPath $javaRoot -Recurse -File -Filter *.java |
     Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match 'static\s+final\s+String\s+MODID' } |
     Select-Object -First 1
@@ -139,14 +187,20 @@ if (-not $ModId) {
     Write-Host ("  -> 未指定 -ModId，默认取目录名：{0}" -f $ModId) -ForegroundColor DarkGray
 }
 $ModId = $ModId.Trim().ToLowerInvariant() -replace '[^a-z0-9_]', '_'
+# 目录名可能以下划线或数字开头，mod_id 必须以小写字母开头，去掉前导非法字符
+$ModId = $ModId -replace '^[^a-z]+', ''
 if ($ModId -notmatch '^[a-z][a-z0-9_]{1,63}$') {
-    throw "mod_id [$ModId] 不合法：必须以小写字母开头，只含小写字母/数字/下划线，长度 2-64。"
+    throw "mod_id [$ModId] 不合法：必须以小写字母开头，只含小写字母/数字/下划线，长度 2-64。请用 -ModId 显式指定。"
 }
 
 if (-not $ModName) { $ModName = (($ModId -split '_') | Where-Object { $_ } | ForEach-Object { $_.Substring(0, 1).ToUpperInvariant() + $_.Substring(1) }) -join ' ' }
 if (-not $GroupId) { $GroupId = $oldGroup }
 if (-not $GroupId) { $GroupId = 'com.example' }
-if (-not $MainClass) { $MainClass = (ConvertTo-Pascal $ModId) + 'Mod' }
+if (-not $MainClass) {
+    # 避免 demo_mod -> DemoModMod 这种重复后缀
+    $pascal = ConvertTo-Pascal $ModId
+    $MainClass = if ($pascal -match 'Mod$') { $pascal } else { $pascal + 'Mod' }
+}
 
 $newPackage = "$GroupId.$ModId"
 $newPrefix = $MainClass -replace 'Mod$', ''
@@ -266,6 +320,101 @@ if (-not $SkipClean) {
     Write-Host '=== 已清理 build\ 与 .gradle\ ===' -ForegroundColor Cyan
 }
 
+# ---------------------------------------------------------------- git 身份切换
+# 目的：clone 模板仓库后，本地 origin 指向模板。直接 commit + push 会覆盖模板，
+#      所以默认把 .git 删掉重新 init，让本地变成"项目自己的仓库"。
+if (-not $SkipGit) {
+    Write-Host ''
+    Write-Host '=== git 仓库身份 ===' -ForegroundColor Cyan
+
+    if (-not $Branch) { $Branch = "mod/$ModId" }
+
+    $gitDir = Join-Path $root '.git'
+    $hasGit = Test-Path -LiteralPath $gitDir
+
+    function Invoke-Git {
+        param([string[]]$Arguments)
+        $out = & git -C $root @Arguments 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw ("git {0} 失败：{1}" -f ($Arguments -join ' '), ($out -join ' '))
+        }
+        return $out
+    }
+
+    if ($hasGit -and $KeepGitHistory) {
+        # ---- 保留历史：只建分支，可选改写 origin
+        $currentBranch = (& git -C $root rev-parse --abbrev-ref HEAD 2>&1 | Out-String).Trim()
+        $existing = & git -C $root branch --list $Branch 2>&1
+        if ([string]::IsNullOrWhiteSpace($existing)) {
+            Invoke-Git @('switch', '-c', $Branch) | Out-Null
+            Write-Host ("  已创建并切换到分支 {0}" -f $Branch) -ForegroundColor Green
+        }
+        else {
+            Write-Host ("  分支 {0} 已存在，未新建" -f $Branch) -ForegroundColor Yellow
+        }
+
+        if ($GitRemote) {
+            Invoke-Git @('remote', 'set-url', 'origin', $GitRemote) | Out-Null
+            Write-Host ("  origin 已改写为 {0}" -f $GitRemote) -ForegroundColor Green
+        }
+        else {
+            $remotes = & git -C $root remote 2>&1
+            if ($remotes -contains 'origin') {
+                $origin = (& git -C $root remote get-url origin 2>&1 | Out-String).Trim()
+                Write-Host ("  ! 保留历史模式，origin 仍是：{0}" -f $origin) -ForegroundColor Yellow
+                Write-Host '    如果这是模板仓库地址，push 前请先改：git remote set-url origin <新仓库>' -ForegroundColor Yellow
+            }
+            else {
+                Write-Host '  当前仓库没有 origin，需要时：git remote add origin <新仓库地址>' -ForegroundColor DarkGray
+            }
+        }
+    }
+    else {
+        # ---- 默认：切断与模板的联系，重新 init
+        if ($hasGit) {
+            Write-Host '  检测到已有 .git，删除后重新初始化（切断与模板仓库的联系）' -ForegroundColor DarkGray
+            Remove-Item -LiteralPath $gitDir -Recurse -Force
+        }
+
+        Invoke-Git @('init', '-b', 'main') | Out-Null
+        Write-Host '  已 git init（默认分支 main）' -ForegroundColor Green
+
+        # 至少配一个可用的提交身份，避免首次提交失败
+        $userName = (& git -C $root config user.name 2>&1 | Out-String).Trim()
+        $userEmail = (& git -C $root config user.email 2>&1 | Out-String).Trim()
+        if ([string]::IsNullOrWhiteSpace($userName) -or [string]::IsNullOrWhiteSpace($userEmail)) {
+            Write-Host '  ! 本机没有配置 git 身份，首次提交需要先执行：' -ForegroundColor Yellow
+            Write-Host '      git config --global user.name  "Your Name"' -ForegroundColor Yellow
+            Write-Host '      git config --global user.email "you@example.com"' -ForegroundColor Yellow
+        }
+        else {
+            Invoke-Git @('add', '-A') | Out-Null
+            $msg = "template: $ModName 基线（由模板生成）"
+            $env:GIT_TERMINAL_PROMPT = '0'
+            Invoke-Git @('-c', 'core.safecrlf=false', 'commit', '-m', $msg) | Out-Null
+            Write-Host ("  已提交模板基线到 main：{0}" -f $msg) -ForegroundColor Green
+
+            Invoke-Git @('switch', '-c', $Branch) | Out-Null
+            Write-Host ("  已创建并切换到开发分支 {0}" -f $Branch) -ForegroundColor Green
+        }
+
+        if ($GitRemote) {
+            $hasOrigin = (& git -C $root remote 2>&1) -contains 'origin'
+            if ($hasOrigin) {
+                Invoke-Git @('remote', 'set-url', 'origin', $GitRemote) | Out-Null
+            }
+            else {
+                Invoke-Git @('remote', 'add', 'origin', $GitRemote) | Out-Null
+            }
+            Write-Host ("  origin 已设为 {0}" -f $GitRemote) -ForegroundColor Green
+            Write-Host ("  首次推送：git push -u origin {0}" -f $Branch) -ForegroundColor DarkGray
+        }
+        else {
+            Write-Host '  未指定 -GitRemote，暂时没有 origin（需要时：git remote add origin <仓库地址>）' -ForegroundColor DarkGray
+        }
+    }
+}
+
 # ---------------------------------------------------------------- 自检
 Write-Host ''
 Write-Host '=== 一致性自检 ===' -ForegroundColor Cyan
@@ -306,8 +455,7 @@ else {
 Write-Host ''
 Write-Host '=== 下一步 ===' -ForegroundColor Cyan
 Write-Host '  1. IDEA 里 File > Reload Gradle Project（或直接跑脚本：.\tools\build.ps1）'
-Write-Host '  2. 若这是从模板复制出来的工程，并且带着模板的 .git，请重新初始化：'
-Write-Host '       Remove-Item -Recurse -Force .git ; git init'
+Write-Host ("  2. 当前开发分支：{0}" -f $(if ($SkipGit) { '(未处理 git)' } else { $Branch }))
 Write-Host '  3. 校验构建：.\tools\build.ps1'
 Write-Host ''
 

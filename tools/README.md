@@ -6,31 +6,45 @@
 
 ## 1. `init-project.ps1` —— 把模板变成独立工程
 
-做五件事：改 `gradle.properties` 的 mod_id / mod_name / mod_group_id、改 Java 包名与主类名（含文件名）、重命名 `assets/<modid>` 与 `data/<modid>`、同步更新 build.gradle / mods.toml / README / docs 里的旧名称、清掉 `build\` 与 `.gradle\`。
+做六件事：改 `gradle.properties` 的 mod_id / mod_name / mod_group_id、改 Java 包名与主类名（含文件名）、重命名 `assets/<modid>` 与 `data/<modid>`、同步更新 build.gradle / mods.toml / README / docs 里的旧名称、**切换 git 仓库身份**、清掉 `build\` 与 `.gradle\`。
 
 ```powershell
-# 最常用：默认用「当前目录名」当 mod_id
+# 最常用：clone 模板后直接跑，用「当前目录名」当 mod_id，并切断与模板的 git 联系
 .\tools\init-project.ps1
 
-# 终端自定义名称
-.\tools\init-project.ps1 -ModId pixel_trader -ModName "Pixel Trader"
+# 终端自定义名称，并直接绑定新仓库
+.\tools\init-project.ps1 -ModId pixel_trader -ModName "Pixel Trader" `
+    -GitRemote https://github.com/you/pixel_trader.git
 
-# 只换显示名，包名不动
-.\tools\init-project.ps1 -ModName "宝可梦交易台"
+# 只换显示名，包名和 git 都不动
+.\tools\init-project.ps1 -ModName "宝可梦交易台" -SkipGit
 
-# 换 group（会连带重命名整个包路径）
-.\tools\init-project.ps1 -ModId poketrader -GroupId com.yourname
+# 想保留模板的提交历史
+.\tools\init-project.ps1 -KeepGitHistory
 ```
 
 参数规则：
 - `-ModId` 必须匹配 `^[a-z][a-z0-9_]{1,63}$`，非法字符自动转下划线；
 - 不传 `-ModName` 时自动把 `pokemon_trader` 转成 `Pokemon Trader`；
-- 不传 `-MainClass` 时自动算成 `PascalCase(ModId) + Mod`，例如 `PokemonTraderMod`；
+- 不传 `-MainClass` 时按 `PascalCase(ModId)` 生成，已经在 `Mod` 结尾就不重复追加（`demo_mod` → `DemoMod`，`poketrader` → `PoketraderMod`）；
 - 包名 = `GroupId.ModId`，主类、配置类、客户端类会跟着一起改名；
 - 脚本末尾会做一致性自检（mod_id / 主类 MODID / package / mods.toml 占位符 / 资源目录），有问题会列出并以退出码 1 结束。
 
-> ⚠️ 从模板复制出来的目录如果带着模板的 `.git`，记得自己重来一遍：
-> `Remove-Item -Recurse -Force .git ; git init`。脚本不会动 `.git`。
+### git 处理（防覆盖模板）
+
+`git clone` 模板后，`origin` 指向模板仓库，直接 `commit + push` 会覆盖模板。脚本默认这样处理：
+
+| 场景 | 行为 |
+|---|---|
+| 默认（有 `.git`） | **删除 `.git` 重新 init** → 提交 `template: <名字> 基线` 到 `main` → 切到 `mod/<modid>` 开发分支 |
+| 默认（无 `.git`） | 同上，直接 `git init` 并建立两条分支 |
+| `-GitRemote <url>` | 初始化后把 `origin` 设为该地址，并提示首推命令 |
+| `-KeepGitHistory` | 不删历史，只创建 `mod/<modid>` 分支；origin 若仍指向模板会黄色告警 |
+| `-SkipGit` | 完全不碰 git |
+
+**安全拦截**：如果工作区有未提交改动，默认模式会直接中止（退出码 2），避免删 `.git` 时把改动一起丢掉。确认可以丢弃时加 `-Force`；或者先提交再重跑。
+
+> 注意：`-KeepGitHistory` 不会自动改 origin。若仓库本来就是你自己 fork 的模板，这个模式更合适。
 
 ---
 
@@ -65,22 +79,32 @@
 
 ## 3. 模板套用完整流程
 
+### 方式 A：clone（推荐，模板在 GitHub 上）
+
 ```powershell
-# ① 复制模板（不要动模板母本）
-Copy-Item -Recurse E:\ideaHome\poketrader E:\ideaHome\newmod
-
-# ② 清掉模板遗留的版本库与旧产物
+# ① 克隆模板到新项目目录（目录名会成为默认 mod_id）
+git clone https://github.com/PolarisBam/neoforgeItem.git E:\ideaHome\newmod
 Set-Location E:\ideaHome\newmod
-Remove-Item -Recurse -Force .git -ErrorAction SilentlyContinue
-Remove-Item -Recurse -Force build, .gradle -ErrorAction SilentlyContinue
 
-# ③ 初始化（默认取目录名 newmod 作为 mod_id）
+# ② 初始化：自动切断与模板仓库的 git 联系，切到 mod/newmod 分支
 .\tools\init-project.ps1 -ModName "New Mod"
 
-# ④ 一键构建（模板已经把依赖缓存跑热，默认离线）
-.\tools\build.ps1
+# ③ 新建你自己的远端仓库后，绑定并首推
+git remote add origin https://github.com/you/newmod.git
+git push -u origin main
+git push -u origin mod/newmod
 
-# ⑤ 进 IDEA 打开目录，File > Reload Gradle Project
+# ④ 一键构建（缓存已热，默认离线）
+.\tools\build.ps1
+```
+
+### 方式 B：本地复制目录
+
+```powershell
+Copy-Item -Recurse E:\ideaHome\poketrader E:\ideaHome\newmod
+Set-Location E:\ideaHome\newmod
+.\tools\init-project.ps1 -ModName "New Mod"   # 自带 .git 时会自动重来一遍
+.\tools\build.ps1
 ```
 
 首次在一台机器上用模板，需要先让缓存热起来一次：
@@ -93,7 +117,19 @@ Remove-Item -Recurse -Force build, .gradle -ErrorAction SilentlyContinue
 
 ---
 
-## 4. 脚本改造约定
+## 4. 分支约定
+
+```
+main              纯模板基线，不写业务代码
+mod/<modid>       每个模组的开发分支
+```
+
+- 模板改进（`tools/`、`build.gradle` 等公共文件）回 `main` 后，用 `git checkout main -- tools/` 单独同步到各开发分支，**不要整分支 merge**（改名差异会导致全仓库冲突）；
+- 每个模组建议一个独立克隆目录，这样目录名 = modid，`init-project.ps1` 零参数即可。
+
+---
+
+## 5. 脚本改造约定
 
 - 两个脚本都支持 `-Dir`，可以从任意目录对指定工程执行；
 - 文本替换只处理 `.java/.gradle/.properties/.toml/.json/.md/.txt/.yml` 这类文本，跳过 `build`、`.gradle`、`.git`、`.idea`、`run`、`out`、`tools` 目录；
