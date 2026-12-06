@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "poketrader:block/trade_station"
+    }
+  }
+}

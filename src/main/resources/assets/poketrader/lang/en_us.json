@@ -1,4 +1,6 @@
 {
+  "block.poketrader.trade_station": "Pokemon Trade Station",
+
   "poketrader.configuration.title": "Pokemon Trader Configs",
   "poketrader.configuration.section.poketrader.common.toml": "Pokemon Trader Configs",
   "poketrader.configuration.section.poketrader.common.toml.title": "Pokemon Trader Configs",
