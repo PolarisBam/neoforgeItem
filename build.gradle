@@ -43,6 +43,8 @@ repositories {
     maven { url = "https://neoforged.forgecdn.net/releases" }
     maven { url = "https://neoforged.forgecdn.net/mojang-meta" }
     // 如果需要快照版再加：maven { url = "https://neoforged.forgecdn.net/snapshots" }
+    // 通用依赖兜底（JEI / KubeJS 之类的第三方库很多在 Central），离线构建时不会联网，留着不花钱
+    mavenCentral()
 }
 
 base {
