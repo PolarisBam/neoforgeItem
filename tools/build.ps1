@@ -70,7 +70,18 @@ function Find-Jdk21 {
         $java = Join-Path $c 'bin\java.exe'
         if (-not (Test-Path -LiteralPath $java)) { continue }
         try {
-            $out = & $java -version 2>&1 | Out-String
+            # java -version 写到 stderr；Windows PowerShell 5.1 下 2>&1 会生成 ErrorRecord，
+            # 在 ErrorActionPreference=Stop 时会被误判为异常，所以这里临时放宽。
+            # java -version writes to stderr; with Windows PowerShell 5.1, 2>&1 emits an ErrorRecord,
+            # which ErrorActionPreference=Stop would misread as a failure, so relax it locally.
+            $previousErrorActionPreference = $ErrorActionPreference
+            try {
+                $ErrorActionPreference = 'Continue'
+                $out = & $java -version 2>&1 | Out-String
+            }
+            finally {
+                $ErrorActionPreference = $previousErrorActionPreference
+            }
             if ($out -match '"21\.') { return $c }
         }
         catch { continue }

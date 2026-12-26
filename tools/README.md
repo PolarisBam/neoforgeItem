@@ -1,6 +1,6 @@
 # tools —— 模板工具脚本
 
-这个目录是模板的"脚手架层"，两个脚本覆盖日常 90% 的操作。**脚本本身不含任何项目专属名称**，可以直接跟着模板复制走。
+这个目录是模板的"脚手架层"，三个脚本覆盖日常 90% 的操作。**脚本本身不含任何项目专属名称**，可以直接跟着模板复制走。
 
 ---
 
@@ -77,7 +77,43 @@
 
 ---
 
-## 3. 模板套用完整流程
+## 3. `loop-init.ps1` —— 初始化 `.loop\` 交接目录
+
+给"DSH 写代码 / 豆包定任务 / 人拍板"这套流程打地基。只建文件，不碰源码、不碰 git、不需要联网。
+
+```powershell
+# 在工程根目录
+.\tools\loop-init.ps1
+
+# 对别的工程执行
+.\tools\loop-init.ps1 -Dir E:\ideaHome\newmod
+
+# 重置任务书和汇报模板（会覆盖已写内容）
+.\tools\loop-init.ps1 -Force
+```
+
+生成的东西：
+
+| 路径 | 内容 |
+|---|---|
+| `.loop\README.md` | 三方义务约定（DSH 读 / 豆包读 / 人看） |
+| `.loop\next-task.md` | 任务书模板（豆包填：只做什么、不许做什么、验收标准） |
+| `.loop\report.md` | 四段式汇报模板（DSH 每轮覆盖写） |
+| `.loop\history\` | 历史汇报存档目录 |
+| `.gitignore` | 追加 `.loop/`（已存在则跳过） |
+
+行为约定：
+
+- **幂等**：已有的 `next-task.md` / `report.md` 默认**不覆盖**，要重置加 `-Force`；
+- **校验**：要求目录里有 `build.gradle`，否则报错退出（退出码 1），防止在错误目录生成；
+- **自检**：结束时用 `git check-ignore` 确认 `.loop` 已被忽略，不是 git 仓库时给黄色提示；
+- **编码**：脚本带 UTF-8 BOM，Windows PowerShell 5.1 下中文不乱码。
+
+配套的读取侧（豆包用，不在仓库里）：`loop-read.mjs` 直接解析 DSH 会话日志，DSH 忘写汇报时兜底。协议全文见知识库 `03-知识库\MC开发\08-AI协作工作流.md`。
+
+---
+
+## 4. 模板套用完整流程
 
 ### 方式 A：clone（推荐，模板在 GitHub 上）
 
@@ -96,6 +132,9 @@ git push -u origin mod/newmod
 
 # ④ 一键构建（缓存已热，默认离线）
 .\tools\build.ps1
+
+# ⑤ 初始化 .loop\ 交接目录（用 AI 协作流程时才有意义）
+.\tools\loop-init.ps1
 ```
 
 ### 方式 B：本地复制目录
@@ -117,7 +156,7 @@ Set-Location E:\ideaHome\newmod
 
 ---
 
-## 4. 分支约定
+## 5. 分支约定
 
 ```
 main              纯模板基线，不写业务代码
@@ -129,8 +168,8 @@ mod/<modid>       每个模组的开发分支
 
 ---
 
-## 5. 脚本改造约定
+## 6. 脚本改造约定
 
-- 两个脚本都支持 `-Dir`，可以从任意目录对指定工程执行；
+- 三个脚本都支持 `-Dir`，可以从任意目录对指定工程执行；
 - 文本替换只处理 `.java/.gradle/.properties/.toml/.json/.md/.txt/.yml` 这类文本，跳过 `build`、`.gradle`、`.git`、`.idea`、`run`、`out`、`tools` 目录；
 - 脚本内不写死任何项目名（唯一出现 `poketrader` 的地方是 `build.ps1` 里的示例注释）。
